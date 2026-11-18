@@ -1,0 +1,17 @@
+# Data (too large for Git; see data/README.md)
+data/*.csv
+
+# Python
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.venv/
+venv/
+
+# Model files
+*.pt
+*.pkl
+models_saved/
+
+# Mac
+.DS_Store

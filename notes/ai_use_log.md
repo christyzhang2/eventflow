@@ -3,3 +3,5 @@
 | Date | Person | Tool | What it was used for | Files |
 |---|---|---|---|---|
 | 2026-11-18 | Christy | Claude (Cowork) | Created the repository structure, README, .gitignore, requirements.txt | all initial files |
+| 2026-11-19 | Christy | Claude (Cowork) | Wrote and ran the data exploration notebook; I reviewed the outputs and findings | notebooks/01_eda.ipynb, results/figures/ |
+| 2026-11-19 | Christy | Claude (Cowork) | Wrote the train/validation split script; I reviewed and ran it | src/split.py, splits/ |

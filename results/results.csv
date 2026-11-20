@@ -1,1 +1,6 @@
 date,person,model,features,settings,val_logloss,notes
+2026-11-20,Christy,uniform,none,1/14 each,2.6391,baseline
+2026-11-20,Christy,transition table,last event,add-one smoothing,1.7566,baseline
+2026-11-20,Christy,logistic regression,"last event record (type, context, 16 sensors)","C=1.0, standardised, 300k training pairs",1.7086,baseline
+2026-11-20,Christy,LightGBM,all groups minus: none,"lr=0.05, leaves=31, min_leaf=50, trees=121, 20 cuts/seq",1.509,"first LightGBM, all features"
+2026-11-20,Christy,LightGBM,all groups minus: none,"lr=0.03, leaves=15, min_leaf=200, trees=329, 20 cuts/seq",1.4968,tuning: simpler trees

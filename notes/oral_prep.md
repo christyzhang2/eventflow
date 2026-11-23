@@ -37,3 +37,23 @@ After each task: what we built, the result, why we did it this way, and what did
 - Bug found: a cut point picked twice created duplicate rows → sample cut points without replacement.
 - Results: first run (lr 0.05, 31 leaves) **1.509**; simpler trees (lr 0.03, 15 leaves, min 200 per leaf) **1.497**. The first run stopped after 121 trees → it was overfitting fast; simpler trees generalise better.
 - Feature importance (gain): recency 45%, sensors ~18%, timing ~16%, last events ~13%, counts ~7%, telemetry ~5%, context and missing ~0%. Next: ablations to check whether removing groups actually changes the Log Loss (importance ≠ usefulness).
+## 2026-11-23 – LightGBM feature ablations (drop one group at a time)
+
+Same settings for every run (lr 0.03, 15 leaves, min 200 per leaf, seed 42). Noise check: the full model with 3 seeds gives 1.4968 / 1.4941 / 1.5014 (mean 1.497, spread about ±0.004), so changes smaller than ~0.005 are not meaningful.
+
+| Dropped group | Val Log Loss | Change vs full (1.497) | Verdict |
+|---|---|---|---|
+| recency (steps since each type) | 1.524 | +0.027 | most useful |
+| timing (gaps, rate, time since each type) | 1.512 | +0.015 | useful |
+| sensors (10 main sensors) | 1.510 | +0.013 | useful |
+| counts (last 10/50) | 1.506 | +0.009 | small help |
+| last_events (last 5 types, severity) | 1.506 | +0.009 | small help |
+| missing (missing-value counts) | 1.503 | +0.006 | ~noise |
+| context (device, firmware, shift, operator, position) | 1.502 | +0.005 | ~noise |
+| telemetry (4 channels) | 1.500 | +0.003 | no effect (noise) |
+
+Takeaways:
+- History matters most: "how long since each event type last happened" is the strongest group. This supports using sequence models.
+- Dropping last_events hurts less than expected because recency already contains it (steps_since = 0 for the current event type). Groups overlap, so an ablation measures what a group adds ON TOP of the others.
+- Telemetry had ~5% of the feature importance but removing it changes nothing → importance ≠ usefulness. Matches the EDA (telemetry barely shifts with the next event: looks like noise).
+- Background runs on the laptop VM got killed after a few minutes → ran the last ablations one at a time.

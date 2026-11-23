@@ -50,9 +50,10 @@ def main():
     ap.add_argument("--lr", type=float, default=0.05)
     ap.add_argument("--leaves", type=int, default=31)
     ap.add_argument("--min_leaf", type=int, default=50)
+    ap.add_argument("--seed", type=int, default=SEED, help="random seed (cut points, early-stopping split, bagging)")
     ap.add_argument("--note", default="")
     args = ap.parse_args()
-    rng = np.random.default_rng(SEED)
+    rng = np.random.default_rng(args.seed)
 
     df = load_train()
     train_ids, _, cuts = load_split()
@@ -72,7 +73,7 @@ def main():
 
     params = dict(objective="multiclass", num_class=len(CLASSES), learning_rate=args.lr, num_leaves=args.leaves,
                   min_data_in_leaf=args.min_leaf, feature_fraction=0.8, bagging_fraction=0.8, bagging_freq=1,
-                  lambda_l2=1.0, seed=SEED, num_threads=4, verbose=-1)
+                  lambda_l2=1.0, seed=args.seed, num_threads=4, verbose=-1)
     d_fit = lgb.Dataset(X_fit, fit_rows["label"], categorical_feature=cats)
     d_stop = lgb.Dataset(X_stop, stop_rows["label"], categorical_feature=cats, reference=d_fit)
     model = lgb.train(params, d_fit, num_boost_round=3000, valid_sets=[d_stop],
@@ -85,7 +86,7 @@ def main():
 
     preds = ROOT / "results" / "preds"
     preds.mkdir(exist_ok=True)
-    tag = "lgbm" + ("_no_" + "_".join(args.drop) if args.drop else "")
+    tag = "lgbm" + ("_no_" + "_".join(args.drop) if args.drop else "") + ("" if args.seed == SEED else f"_seed{args.seed}")
     np.save(preds / f"{tag}_val.npy", p_val)
     if not args.drop:
         imp = pd.Series(model.feature_importance("gain"), index=cols)
@@ -94,7 +95,7 @@ def main():
         print((pd.Series(group_imp) / imp.sum()).sort_values(ascending=False).round(3).to_string())
     log_result(PERSON, "LightGBM", f"all groups minus: {dropped}",
                f"lr={args.lr}, leaves={args.leaves}, min_leaf={args.min_leaf}, trees={model.best_iteration}, "
-               f"{CUTS_PER_SEQ} cuts/seq", ll, args.note)
+               f"{CUTS_PER_SEQ} cuts/seq, seed={args.seed}", ll, args.note)
 
 
 if __name__ == "__main__":

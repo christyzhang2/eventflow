@@ -4,3 +4,13 @@ date,person,model,features,settings,val_logloss,notes
 2026-11-20,Christy,logistic regression,"last event record (type, context, 16 sensors)","C=1.0, standardised, 300k training pairs",1.7086,baseline
 2026-11-20,Christy,LightGBM,all groups minus: none,"lr=0.05, leaves=31, min_leaf=50, trees=121, 20 cuts/seq",1.509,"first LightGBM, all features"
 2026-11-20,Christy,LightGBM,all groups minus: none,"lr=0.03, leaves=15, min_leaf=200, trees=329, 20 cuts/seq",1.4968,tuning: simpler trees
+2026-11-23,Christy,LightGBM,all groups minus: telemetry,"lr=0.03, leaves=15, min_leaf=200, trees=254, 20 cuts/seq",1.5002,ablation: drop telemetry
+2026-11-23,Christy,LightGBM,all groups minus: sensors,"lr=0.03, leaves=15, min_leaf=200, trees=266, 20 cuts/seq",1.5101,ablation: drop sensors
+2026-11-23,Christy,LightGBM,all groups minus: timing,"lr=0.03, leaves=15, min_leaf=200, trees=327, 20 cuts/seq",1.5121,ablation: drop timing
+2026-11-23,Christy,LightGBM,all groups minus: recency,"lr=0.03, leaves=15, min_leaf=200, trees=304, 20 cuts/seq",1.524,ablation: drop recency
+2026-11-23,Christy,LightGBM,all groups minus: counts,"lr=0.03, leaves=15, min_leaf=200, trees=255, 20 cuts/seq",1.5059,ablation: drop counts
+2026-11-23,Christy,LightGBM,all groups minus: last_events,"lr=0.03, leaves=15, min_leaf=200, trees=311, 20 cuts/seq",1.5055,ablation: drop last_events
+2026-11-23,Christy,LightGBM,all groups minus: missing,"lr=0.03, leaves=15, min_leaf=200, trees=311, 20 cuts/seq",1.5029,ablation: drop missing
+2026-11-23,Christy,LightGBM,all groups minus: context,"lr=0.03, leaves=15, min_leaf=200, trees=328, 20 cuts/seq, seed=42",1.502,ablation: drop context
+2026-11-23,Christy,LightGBM,all groups minus: none,"lr=0.03, leaves=15, min_leaf=200, trees=334, 20 cuts/seq, seed=1",1.4941,"noise check: full model, seed 1"
+2026-11-23,Christy,LightGBM,all groups minus: none,"lr=0.03, leaves=15, min_leaf=200, trees=331, 20 cuts/seq, seed=2",1.5014,"noise check: full model, seed 2"

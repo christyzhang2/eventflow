@@ -14,3 +14,7 @@ date,person,model,features,settings,val_logloss,notes
 2026-11-23,Christy,LightGBM,all groups minus: context,"lr=0.03, leaves=15, min_leaf=200, trees=328, 20 cuts/seq, seed=42",1.502,ablation: drop context
 2026-11-23,Christy,LightGBM,all groups minus: none,"lr=0.03, leaves=15, min_leaf=200, trees=334, 20 cuts/seq, seed=1",1.4941,"noise check: full model, seed 1"
 2026-11-23,Christy,LightGBM,all groups minus: none,"lr=0.03, leaves=15, min_leaf=200, trees=331, 20 cuts/seq, seed=2",1.5014,"noise check: full model, seed 2"
+2026-11-23,Christy,LightGBM,all groups minus: telemetry,"lr=0.03, leaves=15, min_leaf=200, trees=254, 20 cuts/seq, seed=42",1.5002,tuning: no telemetry
+2026-11-23,Christy,LightGBM,all groups minus: telemetry,"lr=0.03, leaves=7, min_leaf=200, trees=533, 20 cuts/seq, seed=42",1.5039,tuning: 7 leaves
+2026-11-23,Christy,LightGBM,all groups minus: telemetry,"lr=0.03, leaves=31, min_leaf=400, trees=219, 20 cuts/seq, seed=42",1.4996,"tuning: 31 leaves, min 400"
+2026-11-23,Christy,LightGBM,all groups minus: telemetry,"lr=0.01, leaves=15, min_leaf=200, trees=998, 20 cuts/seq, seed=42",1.5001,tuning: lr 0.01

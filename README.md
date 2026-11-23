@@ -2,7 +2,7 @@
 
 AI2210 Deep Learning & Neural Networks, group project.
 
-Team: [Name 1], [Name 2], [Name 3]
+Team: Rui Gao, Kutbol Almanov, Ziyue Zhang
 
 ## Task
 

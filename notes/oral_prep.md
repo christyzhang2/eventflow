@@ -57,3 +57,32 @@ Takeaways:
 - Dropping last_events hurts less than expected because recency already contains it (steps_since = 0 for the current event type). Groups overlap, so an ablation measures what a group adds ON TOP of the others.
 - Telemetry had ~5% of the feature importance but removing it changes nothing → importance ≠ usefulness. Matches the EDA (telemetry barely shifts with the next event: looks like noise).
 - Background runs on the laptop VM got killed after a few minutes → ran the last ablations one at a time.
+
+## 2026-11-23/24 – Part B: GRU + Transformer (src/deep_data.py, deep.py, tune.py, stage2.py, ablate.py, blend.py)
+
+**What we built.** Two sequence models that read a history once and predict the next event at *every* position (≈1M targets from 5,200 training histories, instead of 20 cut points per history for LightGBM): a GRU, and a causal Transformer written by hand (pre-LayerNorm blocks, causal self-attention, optional attention window, positional encoding switchable: RoPE / learned / sinusoidal / none). Inputs per event: event-type embedding (32), severity and 4 context columns as small embeddings, log time-gap to the PREVIOUS event, the 12 main sensors (standardised, clipped ±5, missing → 0 plus a missing flag). Telemetry channels and "steps since each event type" are optional inputs used only in ablations.
+
+**Leakage rules we checked.** Standardisation statistics come from the 5,200 training sequences of the shared split only (PDF §7.6). Causality is tested (changing events after position t leaves the output at t unchanged, for all 6 model variants; changing events before t does change it). The gap input is the gap to the previous event, never to the next one. The label of a validation cut is asserted to be event number `prefix_len` of the full history.
+
+**How we selected models.** Early stopping and the hyper-parameter search use 10% of the TRAINING sequences (520, fixed), scored only at test-like positions (≥ 90 events observed, not later than 30 events before the end). The shared validation split (1,300 cuts) is used to score finished models, never to choose among configurations, because 1,300 samples are too noisy to separate configs that differ by 0.01 (seed std ≈ 0.004).
+
+**Procedure and numbers (validation Log Loss).**
+- Untuned defaults (d=128, 2 layers, 3 seeds): GRU 1.420, Transformer-RoPE 1.421 (LightGBM 1.497, transition table 1.757, uniform 2.639).
+- Stage 1: random search, 60 trials per model and input set (results/tuning/*.csv). Best held-out score: GRU 1.4407, Transformer 1.4272. RoPE had a much better median than the other positional encodings (1.440 vs 1.470–1.500).
+- Stage 2: top 3 configs per model × 3 seeds: all six land at 1.405–1.408. GRU and Transformer tie (1.4050 vs 1.4049). Tuning gain over defaults ≈ 0.015.
+- Averaging seeds: ≈ −0.009; averaging GRU + Transformer (18 runs): **1.3883**, 0.101 better than LightGBM (3-seed mean 1.4893). Different architectures make different errors (mean |p_gru − p_tr| on the true class 0.033).
+
+**Ablations (one change at a time, tuned hyper-parameters kept, 3 seeds; Δ vs reference 1.405).**
+- Event type only: +0.027 (GRU) / +0.030 (Tr) → event identity carries most of the signal (already beats LightGBM).
+- No time gap +0.018, no sensors +0.013 → both help. No context, no severity: ≈ 0. + telemetry: ≈ 0 (it is noise, as in the EDA and the LightGBM ablation). + recency features: ≈ 0 / slightly worse (the deep models learn recency themselves; it was LightGBM's best group because trees cannot).
+- Positional encoding: sin +0.032, learned +0.041, none +0.054 → relative position (RoPE) is what matters.
+- Attention window: 8 → +0.042; 16, 32, 64 and the whole history are equal (±0.003). The next event depends on roughly the last 16 events; there is no useful long-range structure.
+
+**What didn't work / what surprised us.**
+- Training longer: 300 epochs with patience 40 picked epoch 85 (GRU) / 42 (Transformer) and the held-out score did not improve. The plateau is not an epoch problem; every configuration lands in a narrow band, which suggests we are near the noise floor of the data.
+- Blending with LightGBM: any weight > 0 made the ensemble worse; the cross-fitted weight was 0 in all 5 folds.
+- Held-out and validation do not always agree on small differences (e.g. Transformer ahead by 0.013 on held-out, tie on validation) → we call differences below ≈ 0.01 noise.
+- Environment: the cluster GPU driver supports CUDA 12.8 only, so the default torch 2.13 (CUDA 13) silently ran on CPU; we use a venv with the cu128 build. Per-user job/GPU/memory caps limit concurrent Slurm jobs.
+
+### Part B: final test score (2026-11-24)
+Test labels were read exactly once, after all selection was finished (`src/test_ensemble.py --score`). Test Log Loss: GRU 9 runs 1.4496, Transformer 9 runs 1.4341, GRU + Transformer 18 runs 1.4356. Every model scores about 0.045 worse on test than on validation (ensemble 1.3883 on validation), so the test set is harder or cut differently; ranking is the same (deep models are clearly better than the baselines on validation). On test the ensemble does not beat the Transformer alone (0.0015, within noise), so the honest headline is "both deep models about 1.44 on test". Nothing was retuned on test. Models were trained on the 5,200 train-split sequences only (no retrain on all 6,500).

@@ -8,3 +8,5 @@
 | 2026-11-20 | Christy | Claude (Cowork) | Wrote and ran shared data/scoring helpers and the three brief baselines; I reviewed the code and results | src/data.py, src/baselines.py |
 | 2026-11-20 | Christy | Claude (Cowork) | Wrote and ran the history features and the LightGBM model; I reviewed the code and results | src/features.py, src/lgbm.py |
 | 2026-11-23 | Christy | Claude (Cowork) | Ran the LightGBM feature ablations and seed noise check, added a --seed option; I reviewed the results | src/lgbm.py, results/results.csv |
+| 2026-11-23 | Rui Gao | Claude Code | Wrote the deep-model data cache, GRU/Transformer training script, tuning driver and Slurm scripts; I review the code and results | src/deep_data.py, src/deep.py, src/tune.py, slurm/ |
+| 2026-11-24 | Rui Gao | Claude Code | Wrote stage-2 runner, ablation runner and ensemble/blend script; I review the code and results | src/stage2.py, src/ablate.py, src/blend.py, slurm/ |

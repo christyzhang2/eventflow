@@ -22,7 +22,16 @@ Averaging in LightGBM does not help (cross-fitted weight 0). Test predictions: `
 ## Using our code (for the generation study)
 - `src/deep.py` has `make_model`, `Tensors` (padded tensors on the GPU), `train`, `predict_prefixes` and `heldout_nll`. Models output next-event logits at EVERY position; a rollout needs the logits at the last observed position.
 - `--inputs ""` gives an event-type-only model, which already scores 1.43 (better than LightGBM). Gaps and sensors are inputs, not outputs: a model that generates time gaps needs an extra output head, and sensors are unavailable after the first generated step (project PDF section 4.4 allows a reduced event/time model).
-- Models are NOT saved to disk (`deep.py` writes no checkpoint). A checkpoint option is a few lines; ask B.
+- Saved models: `results/ckpt/ckpt_gru.pt` and `results/ckpt/ckpt_transformer.pt` (best configs, seed 0, trained on the 5,200 train-split sequences; validation 1.4002 and 1.4008). They are committed (10 MB); to regenerate: `sbatch --partition=gpu slurm/save_models.sbatch` (about 3 min). Load with:
+  ```python
+  import sys; sys.path.insert(0, "src"); import deep; from deep_data import load_cache
+  model, a = deep.load_model("results/ckpt/ckpt_transformer.pt")        # eval mode, on deep.DEV
+  D = deep.Tensors(load_cache(), "train", a.inputs)                     # padded tensors on deep.DEV
+  p = deep.predict_prefixes(model, D, idx, prefix_len)                  # probs [n, 14] for the event after the first prefix_len events
+  # a rollout: build the batch with D.get(idx, T, prefix=...), append the sampled event (and a gap/sensor guess, or use an
+  # event-only model) and call model(batch) -> logits [B, T, 14]; take the position of the last observed event.
+  ```
+
 - Findings that matter for generation: only the last ~16 events matter (attention window 8 hurts by 0.042; 16, 32, 64 and unlimited are equal); RoPE is clearly the best positional encoding.
 
 ## Files

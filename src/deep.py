@@ -182,6 +182,16 @@ def make_model(a, cards, n_num):
     return TransformerNet(heads=a.heads, pos=a.pos, window=a.window, **kw).to(DEV)
 
 
+def load_model(path):
+    """Load a model saved with --save. Returns (model, args): model is in eval mode on DEV, args.inputs is the input list.
+    Build tensors with Tensors(load_cache(), split, args.inputs); the model outputs next-event logits at every position."""
+    ck = torch.load(path, map_location=DEV, weights_only=False)   # our own file: contains the args and card sizes
+    a = argparse.Namespace(**ck["args"])
+    m = make_model(a, ck["cards"], ck["n_num"])
+    m.load_state_dict(ck["state"])
+    return m.eval(), a
+
+
 # ----------------------------------------------------------------------------- evaluation
 @torch.no_grad()
 def heldout_nll(model, D, idx, bs=256):
@@ -311,6 +321,7 @@ def get_parser():
     ap.add_argument("--split_seed", type=int, default=0, help="which 10%% of the training sequences are held out (keep fixed)")
     ap.add_argument("--final_all", action="store_true", help="train on all 6,500 sequences for exactly --epochs epochs")
     ap.add_argument("--test_preds", action="store_true", help="also save probabilities for the 900 test prefixes")
+    ap.add_argument("--save", action="store_true", help="save the trained weights to results/ckpt/<tag>.pt (see load_model)")
     ap.add_argument("--tag", default="")
     ap.add_argument("--note", default="")
     ap.add_argument("--no_log", action="store_true", help="do not append to results/results.csv (smoke tests)")
@@ -363,6 +374,10 @@ def main():
     out = ROOT / "results" / "preds"
     out.mkdir(parents=True, exist_ok=True)
     np.save(out / f"{tag}_val.npy", p_val)
+    if a.save:
+        ck = ROOT / "results" / "ckpt"
+        ck.mkdir(parents=True, exist_ok=True)
+        torch.save(dict(state=model.state_dict(), args=vars(a), cards=cache["cards"], n_num=D.num.shape[-1]), ck / f"{tag}.pt")
     if a.test_preds:                       # order = sorted test sequence_id; no test label is read anywhere in this file
         T = Tensors(cache, "test", a.inputs)
         idx = torch.arange(len(T.ids), device=DEV)

@@ -15,3 +15,8 @@ models_saved/
 
 # Mac
 .DS_Store
+
+# Cached tensors, Slurm logs, downloaded archives
+cache/
+logs/
+*.zip

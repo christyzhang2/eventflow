@@ -1,0 +1,301 @@
+{
+  "systems": 1300,
+  "draws_per_system": 5,
+  "steps": 30,
+  "seed": 2210,
+  "real": {
+    "repeated_adjacent_fraction": 0.39750663129973474,
+    "equal_at_lag_10_fraction": 0.22380769230769232,
+    "training_12gram_hit_fraction": 0.1890688259109312,
+    "duplicate_30_event_fraction": 0.0
+  },
+  "sampled": {
+    "repeated_adjacent_fraction": 0.4016816976127321,
+    "equal_at_lag_10_fraction": 0.23673846153846154,
+    "training_12gram_hit_fraction": 0.20480971659919028,
+    "duplicate_30_event_fraction": 0.0,
+    "js_unigram_bits": 0.005655452458733197,
+    "js_lag_1_pair_bits": 0.010044237034323349,
+    "js_lag_10_pair_bits": 0.012750105821718325
+  },
+  "shuffled_real": {
+    "repeated_adjacent_fraction": 0.24286472148541113,
+    "equal_at_lag_10_fraction": 0.24003846153846153,
+    "training_12gram_hit_fraction": 0.030647773279352225,
+    "duplicate_30_event_fraction": 0.0,
+    "js_unigram_bits": 0.0,
+    "js_lag_1_pair_bits": 0.06394246799048238,
+    "js_lag_10_pair_bits": 0.013473334875448545
+  },
+  "event_mix": {
+    "COMPONENT_REPLACED": {
+      "real": 0.045717948717948716,
+      "sampled": 0.05755384615384616
+    },
+    "CONTROL_ALERT": {
+      "real": 0.008051282051282051,
+      "sampled": 0.00856923076923077
+    },
+    "COOLING_ACTIVATED": {
+      "real": 0.04451282051282051,
+      "sampled": 0.04654358974358974
+    },
+    "COOLING_FAULT": {
+      "real": 0.09405128205128205,
+      "sampled": 0.06713846153846154
+    },
+    "EMERGENCY_STOP": {
+      "real": 0.04335897435897436,
+      "sampled": 0.03834358974358974
+    },
+    "LOAD_DECREASE": {
+      "real": 0.021538461538461538,
+      "sampled": 0.023984615384615385
+    },
+    "LOAD_INCREASE": {
+      "real": 0.03415384615384615,
+      "sampled": 0.03716410256410256
+    },
+    "MAINTENANCE_CHECK": {
+      "real": 0.14105128205128206,
+      "sampled": 0.12248717948717949
+    },
+    "PRESSURE_WARNING": {
+      "real": 0.01335897435897436,
+      "sampled": 0.015507692307692307
+    },
+    "RECOVERY": {
+      "real": 0.30112820512820515,
+      "sampled": 0.35615897435897437
+    },
+    "ROUTINE_CHECK": {
+      "real": 0.009794871794871795,
+      "sampled": 0.012302564102564103
+    },
+    "SENSOR_RESET": {
+      "real": 0.014025641025641026,
+      "sampled": 0.015369230769230769
+    },
+    "TEMP_WARNING": {
+      "real": 0.11823076923076924,
+      "sampled": 0.09514871794871795
+    },
+    "VIBRATION_WARNING": {
+      "real": 0.11102564102564103,
+      "sampled": 0.10372820512820513
+    }
+  },
+  "unique_draws_per_prefix_mean": 5.0,
+  "examples": [
+    {
+      "sequence_id": "TR00016",
+      "last_4": [
+        "VIBRATION_WARNING",
+        "MAINTENANCE_CHECK",
+        "COMPONENT_REPLACED",
+        "TEMP_WARNING"
+      ],
+      "real": [
+        "MAINTENANCE_CHECK",
+        "TEMP_WARNING",
+        "TEMP_WARNING",
+        "COMPONENT_REPLACED",
+        "COMPONENT_REPLACED",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "ROUTINE_CHECK",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "LOAD_DECREASE",
+        "SENSOR_RESET",
+        "LOAD_INCREASE",
+        "COOLING_FAULT",
+        "VIBRATION_WARNING",
+        "MAINTENANCE_CHECK",
+        "VIBRATION_WARNING",
+        "VIBRATION_WARNING",
+        "COMPONENT_REPLACED"
+      ],
+      "draw_1": [
+        "LOAD_DECREASE",
+        "RECOVERY",
+        "TEMP_WARNING",
+        "RECOVERY",
+        "TEMP_WARNING",
+        "TEMP_WARNING",
+        "CONTROL_ALERT",
+        "SENSOR_RESET",
+        "RECOVERY",
+        "SENSOR_RESET",
+        "SENSOR_RESET",
+        "RECOVERY",
+        "SENSOR_RESET",
+        "RECOVERY",
+        "RECOVERY",
+        "MAINTENANCE_CHECK",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "LOAD_DECREASE",
+        "LOAD_INCREASE",
+        "COMPONENT_REPLACED",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY"
+      ],
+      "draw_2": [
+        "TEMP_WARNING",
+        "RECOVERY",
+        "RECOVERY",
+        "COMPONENT_REPLACED",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "VIBRATION_WARNING",
+        "RECOVERY",
+        "RECOVERY",
+        "VIBRATION_WARNING",
+        "ROUTINE_CHECK",
+        "PRESSURE_WARNING",
+        "VIBRATION_WARNING",
+        "MAINTENANCE_CHECK",
+        "TEMP_WARNING",
+        "VIBRATION_WARNING",
+        "COOLING_ACTIVATED"
+      ]
+    },
+    {
+      "sequence_id": "TR03264",
+      "last_4": [
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY"
+      ],
+      "real": [
+        "RECOVERY",
+        "RECOVERY",
+        "ROUTINE_CHECK",
+        "RECOVERY",
+        "VIBRATION_WARNING",
+        "VIBRATION_WARNING",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "LOAD_INCREASE",
+        "COOLING_ACTIVATED",
+        "PRESSURE_WARNING",
+        "MAINTENANCE_CHECK",
+        "MAINTENANCE_CHECK",
+        "LOAD_DECREASE",
+        "SENSOR_RESET",
+        "PRESSURE_WARNING",
+        "COOLING_ACTIVATED",
+        "TEMP_WARNING",
+        "LOAD_DECREASE",
+        "LOAD_INCREASE",
+        "VIBRATION_WARNING",
+        "EMERGENCY_STOP",
+        "VIBRATION_WARNING",
+        "EMERGENCY_STOP",
+        "MAINTENANCE_CHECK",
+        "MAINTENANCE_CHECK",
+        "MAINTENANCE_CHECK",
+        "COMPONENT_REPLACED",
+        "RECOVERY"
+      ],
+      "draw_1": [
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "MAINTENANCE_CHECK",
+        "LOAD_DECREASE",
+        "VIBRATION_WARNING",
+        "RECOVERY",
+        "RECOVERY",
+        "MAINTENANCE_CHECK",
+        "COMPONENT_REPLACED",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "TEMP_WARNING",
+        "RECOVERY",
+        "COOLING_ACTIVATED",
+        "RECOVERY",
+        "MAINTENANCE_CHECK",
+        "COMPONENT_REPLACED",
+        "RECOVERY",
+        "RECOVERY",
+        "EMERGENCY_STOP"
+      ],
+      "draw_2": [
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "LOAD_DECREASE",
+        "RECOVERY",
+        "PRESSURE_WARNING",
+        "MAINTENANCE_CHECK",
+        "VIBRATION_WARNING",
+        "LOAD_DECREASE",
+        "VIBRATION_WARNING",
+        "VIBRATION_WARNING",
+        "EMERGENCY_STOP",
+        "VIBRATION_WARNING",
+        "VIBRATION_WARNING",
+        "VIBRATION_WARNING",
+        "CONTROL_ALERT",
+        "VIBRATION_WARNING",
+        "COMPONENT_REPLACED",
+        "MAINTENANCE_CHECK",
+        "SENSOR_RESET",
+        "MAINTENANCE_CHECK",
+        "RECOVERY",
+        "LOAD_DECREASE",
+        "RECOVERY",
+        "COMPONENT_REPLACED",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY",
+        "RECOVERY"
+      ]
+    }
+  ]
+}

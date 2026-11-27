@@ -86,3 +86,21 @@ Takeaways:
 
 ### Part B: final test score (2026-11-24)
 Test labels were read exactly once, after all selection was finished (`src/test_ensemble.py --score`). Test Log Loss: GRU 9 runs 1.4496, Transformer 9 runs 1.4341, GRU + Transformer 18 runs 1.4356. Every model scores about 0.045 worse on test than on validation (ensemble 1.3883 on validation), so the test set is harder or cut differently; ranking is the same (deep models are clearly better than the baselines on validation). On test the ensemble does not beat the Transformer alone (0.0015, within noise), so the honest headline is "both deep models about 1.44 on test". Nothing was retuned on test. Models were trained on the 5,200 train-split sequences only (no retrain on all 6,500).
+
+## Part C · validation errors and sampled continuations
+
+**Which model are we explaining?** The predictive result is the arithmetic mean of 18 probability vectors, with three configurations and three seeds for each architecture. Recomputing its score on 1,300 validation cuts gives 1.3882789. Averaging per-run losses and scoring the average probabilities are different operations. The logarithm is nonlinear.
+
+**Why are repeats easier?** On 526 repeats the loss is 0.588, compared with 1.932 on 774 changes. The latter group contributes about 83% of the total loss. On TR02291 the model put 89.1% on another RECOVERY and 0.13% on the actual PRESSURE_WARNING. Explain how −ln(0.0013) gives about 6.65. Small rare-class counts limit how confidently we can generalize.
+
+**What do the training counts mean?** The predictors use a training pool of 5,200 systems. Part B's normal stage-2 command fits weights on 4,680 and stops on 520. The event-only Part C generator has a fixed 16 epochs and fits on all 5,200. The report compares 9-run validation probabilities with 9-run test probabilities for each family.
+
+**How does the rollout avoid future information?** Keep the most recent 32 observed event IDs. Sample an event from the full softmax, append it and drop the oldest ID. Only that window reaches the next model call. The 30 real future events are used for diagnostics. Training an identity-only GRU means no fabricated future sensor readings or gaps. No elapsed-time claim follows from its samples.
+
+**Why shuffle real suffixes?** Each shuffle preserves one system's class frequencies and breaks most ordering. Its marginal JS divergence from real data is zero, but adjacent-pair divergence rises to 0.0639 bits. The generator scores 0.0100. At lag ten, 0.0128 versus 0.0135 is weak evidence of longer-range fidelity. Pooling can obscure differences between systems.
+
+**Does diversity rule out copying?** All five full samples differ at each prefix. Exact 12-event training-window hits occur in 20.5% of generated windows and 18.9% of real windows. The real baseline matters because common recovery runs recur naturally. This test cannot rule out near-copying.
+
+**Walk through slide 6.** For TR03264 the context ends in four recoveries. The real history leaves recovery at step three. Both samples continue it and later diverge. Use slides 7–8 to quantify how typical that behaviour is. The generator oversamples recovery by 5.5 percentage points overall.
+
+**Limit on context conclusions.** An attention window is per layer. Similar validation scores from 16 to unlimited do not establish that the process has no long-range structure. Longer-range generation is a separate empirical question.

@@ -34,13 +34,14 @@ SENSOR_COLS = [
 ]
 
 
-def load_train():
-    """All training rows, sorted by sequence and position (float32 / category to save memory)."""
+def load_train(file="eventflow_train.csv"):
+    """All rows of a data file (default: training), sorted by sequence and position (float32 / category
+    to save memory). load_train("eventflow_test.csv") loads the test prefixes the same way."""
     dtypes = {c: "float32" for c in SENSOR_COLS}
     dtypes.update({"sequence_id": "category", "event_type": "category", "subsystem": "category",
                    "operator_group": "category", "device_family": "category", "firmware_channel": "category",
                    "severity": "int8", "shift_code": "int8", "event_index": "int16"})
-    df = pd.read_csv(DATA / "eventflow_train.csv", dtype=dtypes)
+    df = pd.read_csv(DATA / file, dtype=dtypes)
     df["sequence_id"] = df["sequence_id"].astype(str)
     df["event_type"] = df["event_type"].astype(str)
     return df.sort_values(["sequence_id", "event_index"]).reset_index(drop=True)

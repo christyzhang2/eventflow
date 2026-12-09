@@ -3,7 +3,9 @@ AI2210 Deep Learning & Neural Networks • Rui Gao, Kutbol Almanov and Ziyue Zha
 
 Predict a probability distribution over 14 next-event classes for each system. The shared validation set contains 1,300 systems. The common test set contains 900. Lower multiclass Log Loss is better.
 
-[Written report](report/report.pdf) · [Presentation](report/presentation.pdf) · [Oral exam notes](notes/oral_prep.md) · [AI-use disclosure](notes/ai_use_log.md)
+[Final report](report/eventflow_report.pdf) · [Presentation](report/presentation.pdf) · [Oral exam notes](notes/oral_prep.md) · [AI-use disclosure](notes/ai_use_log.md)
+
+**Final report:** `report/eventflow_report.pdf` (source `report/eventflow_report.tex`, figures rebuilt by `report/make_figures.py`). `report/report.md` and `report/report.pdf` are an earlier draft.
 
 ## Results
 

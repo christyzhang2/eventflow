@@ -1,0 +1,67 @@
+{
+  "models": {
+    "lightgbm": {
+      "log_loss": 1.4892628078514807,
+      "accuracy": 0.5246153846153846,
+      "repeat_log_loss": 0.6225637006794354,
+      "repeat_accuracy": 0.8631178707224335,
+      "change_log_loss": 2.078259875516204,
+      "change_accuracy": 0.29457364341085274
+    },
+    "gru": {
+      "log_loss": 1.3946224460355205,
+      "accuracy": 0.5446153846153846,
+      "repeat_log_loss": 0.5991028421708573,
+      "repeat_accuracy": 0.8384030418250951,
+      "change_log_loss": 1.9352468796696451,
+      "change_accuracy": 0.3449612403100775
+    },
+    "transformer": {
+      "log_loss": 1.3914334953815894,
+      "accuracy": 0.5353846153846153,
+      "repeat_log_loss": 0.5802093601502772,
+      "repeat_accuracy": 0.8231939163498099,
+      "change_log_loss": 1.9427305175155305,
+      "change_accuracy": 0.3397932816537468
+    },
+    "ensemble": {
+      "log_loss": 1.3882788894350155,
+      "accuracy": 0.5492307692307692,
+      "repeat_log_loss": 0.587618901826307,
+      "repeat_accuracy": 0.8365019011406845,
+      "change_log_loss": 1.9323966587918384,
+      "change_accuracy": 0.35400516795865633
+    }
+  },
+  "paired_differences": {
+    "lightgbm_minus_ensemble": {
+      "mean": 0.10098391841646508,
+      "bootstrap_95": [
+        0.0802534365018028,
+        0.12186892622828466
+      ]
+    },
+    "gru_minus_transformer": {
+      "mean": 0.003188950653931088,
+      "bootstrap_95": [
+        -0.007527859823401756,
+        0.013676488473979747
+      ]
+    },
+    "transformer_minus_ensemble": {
+      "mean": 0.0031546059465736636,
+      "bootstrap_95": [
+        -0.0020926373543296004,
+        0.008532830475652642
+      ]
+    }
+  },
+  "ensemble_log_loss_by_prefix_length_quartile": [
+    1.391348659043265,
+    1.4829160499824423,
+    1.3070780323326452,
+    1.3688669604382468
+  ],
+  "feature_note": "prefix quartiles are over the 1,300 validation cuts",
+  "expected_calibration_error": 0.02982633545994756
+}

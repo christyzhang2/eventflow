@@ -1,0 +1,512 @@
+% EventFlow project report (AI2210).
+% Overleaf: upload this file with the figures/ folder, compiler pdfLaTeX.
+% Local: python report/make_figures.py   (from the repository root, rebuilds the figures)
+%        cd report && pdflatex eventflow_report && pdflatex eventflow_report
+\documentclass[10pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath}
+\usepackage{newtxtext,newtxmath}
+\usepackage[margin=2.1cm]{geometry}
+\usepackage{microtype,graphicx,booktabs,xcolor,enumitem,titlesec}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\usepackage[colorlinks=true,linkcolor=black,citecolor=black,urlcolor=blue!60!black]{hyperref}
+\graphicspath{{figures/}}
+\titlespacing*{\section}{0pt}{9pt plus 2pt}{4pt}
+\titlespacing*{\subsection}{0pt}{6pt plus 2pt}{2pt}
+\setlist{nosep,leftmargin=1.4em}
+\setlength{\parskip}{2pt}
+\setlength{\emergencystretch}{3em}
+\newcommand{\ev}[1]{\textsc{\MakeLowercase{#1}}}
+
+\begin{document}
+
+% ---------------------------------------------------------------- cover
+\begin{titlepage}
+\centering
+\vspace*{4cm}
+{\LARGE\bfseries EventFlow: Temporal Event Prediction\par}
+\vspace{0.6cm}
+{\large Predicting, explaining and generating operational event sequences\par}
+\vspace{2cm}
+{\Large Team EventFlow\par}
+\vspace{0.6cm}
+{\large Rui Gao \quad Kutbol Almanov \quad Ziyue Zhang\par}
+\vspace{2cm}
+{AI2210 -- Deep Learning \& Neural Networks\par}
+{Group project report, December 2026\par}
+\vspace{1.2cm}
+{Code: \url{https://github.com/christyzhang2/eventflow}\par}
+\end{titlepage}
+
+% ---------------------------------------------------------------- 1
+\section{Task and main results}
+Given the history of one simulated system up to some event, we predict a probability distribution over the 14 possible
+next events. The metric is multiclass Log Loss, $-\frac1N\sum_i\log p_{i,y_i}$, so a probability of $0.01$ on the true
+event costs $4.6$ even if the model is usually right. We compare five approaches of increasing complexity: a transition
+table, logistic regression on the current record, gradient-boosted trees on engineered history features, a GRU and a
+causal Transformer. The final forecast is the average of 18 GRU and Transformer runs. It scores \textbf{1.3883} on our
+validation set and \textbf{1.4356} on the 900-system test set. The best classical model, LightGBM, scores $1.4893$ and
+$1.4918$, so the deep models win by 0.10 on validation and by about 0.06 on test. Three findings shape the rest of this report: event identity and order carry most of the signal; a short
+attention window of 16 events per layer is enough for the Transformer; and most of the remaining loss comes from predicting a \emph{change} of
+event rather than a repeat.
+
+% ---------------------------------------------------------------- 2
+\section{Data understanding}
+The training file holds 6,500 complete histories of 120--250 events (median 185; 1,203,963 rows). The test file holds
+900 prefixes of 90--220 events (median 155). Each row has a timestamp, the event type, its subsystem and severity, four
+context codes and 16 numeric channels. Figure~\ref{fig:data} shows the two properties that matter most.
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=\linewidth]{data.pdf}
+\caption{(a) The 14 classes are imbalanced: \ev{recovery} is 26.5\% of events and \ev{control\_alert} 1.0\%.
+(b) Transition probabilities. The strong diagonal cells show persistence (\ev{recovery} repeats with probability 0.73,
+\ev{cooling\_fault} with 0.57), while many other rows are spread over several next events.}
+\label{fig:data}
+\end{figure}
+
+\paragraph{Order matters beyond the last event.} The uncertainty about the next event is 3.22 bits with no history,
+2.64 bits given the last event and 2.49 bits given the last two. A model that only remembers the last event therefore
+leaves information unused.
+
+\paragraph{Time.} Gaps between events have median 0.96 time units (mean 1.18, range 0.05--7.5). The median gap before a
+cooling fault, vibration warning or temperature warning (0.82--0.88) is shorter than before a routine check (1.16), so the gap carries some information about
+what follows.
+
+\paragraph{Sensors.} Each channel is missing in 1.2--1.6\% of rows. The two vibration probes are correlated
+($r\approx0.8$). Across next-event classes, the channel means of coolant flow, efficiency, vibration and temperature
+shift by about 0.9--1.3 standard deviations, whereas the four telemetry channels shift by only 0.02--0.03, which
+suggests they are noise.
+
+\paragraph{Context.} The subsystem is fully determined by the event type, so it adds nothing. Device family and firmware
+are constant within a system; shift and operator group change within a history.
+
+Table~\ref{tab:decisions} lists the design decisions that followed from these observations.
+
+\begin{table}[!ht]
+\centering\small
+\begin{tabular}{@{}p{0.42\linewidth}p{0.54\linewidth}@{}}
+\toprule
+Observation & Decision \\
+\midrule
+Rows of one system are strongly related & Split by whole system, never by row \\
+Test prefixes are 30 events shorter than full histories & Validate by cutting 30 events before the end \\
+History beyond the last event is informative & History features for trees; sequence models for the deep approaches \\
+Gaps differ by following event & Use time since the previous event (log scale) and event rates \\
+Some sensors shift with the next event; 1--2\% missing & Standardise, clip, and keep explicit missing indicators \\
+Telemetry looks like noise & Keep as a separate group and test it by ablation \\
+Subsystem duplicates the event type & Drop it \\
+Strong class imbalance & Evaluate whole distributions (Log Loss), report per-class loss \\
+\bottomrule
+\end{tabular}
+\caption{From data observations to design decisions.}
+\label{tab:decisions}
+\end{table}
+
+% ---------------------------------------------------------------- 3
+\section{Validation methodology}
+\paragraph{Split.} We split the 6,500 training systems by ID (seed 42) into a 5,200-system training pool and 1,300
+validation systems. Each validation history is cut 30 events before its end and the first removed event is the label.
+This mirrors the test file: its prefix lengths equal the training history lengths minus 30, with the same spread
+(validation prefixes 90--220, median 159; test 90--220, median 155). For this we used the \emph{lengths} of the test
+prefixes. We also looked at the overall class mix of the test labels during data exploration, as a sanity check of
+the cut. Neither check proves how the organisers built the test set. The 30 removed events also serve as the
+real continuations in Section~\ref{sec:gen}.
+
+\paragraph{Leakage control.} At a cut $k$, events $0,\dots,k-1$ are visible and event $k$ is the label. Features of an
+event use that event and earlier ones only. The time input is the gap to the \emph{previous} event. Scaling statistics
+and imputation values are computed from the training pool. A unit test (\texttt{python src/deep.py --check}) perturbs
+the event types and numeric inputs after position $t$ and verifies that the deep models' output at $t$ does not change, and that perturbing the
+past does change it.
+
+\paragraph{What is used to choose what.} For the deep models, early stopping and hyper-parameter search use a fixed 10\%
+(520 systems) of the training pool, scored at test-like positions (at least 90 events observed, at least 30 events left;
+34,729 positions). The shared validation set only scores finished configurations. LightGBM stops early on its own 10\%
+of the training pool, but its few hyper-parameter settings were judged by their score on the shared validation set (the only score
+logged for them); any optimism from this favours LightGBM, not the deep models. Apart from that class-mix look, the test labels were not used for training or selection, and every model was scored on
+them once, after all selection was finished.
+
+\paragraph{Noise level.} With one cut per system, the validation mean is noisy: a system-level bootstrap of the final
+model gives a 95\% interval of 1.319--1.458. Differences between models are measured more precisely by paired
+comparisons on the same cuts (Section~\ref{sec:results}). Between seeds, scores vary by about 0.005--0.01, so we treat
+differences below 0.01 between single configurations as noise.
+
+% ---------------------------------------------------------------- 4
+\section{Representations and models}
+\subsection{Baselines}
+\textbf{Uniform} assigns $1/14$ to each class. The \textbf{transition table} estimates $P(\text{next}\mid\text{current})$
+from training pairs with add-one smoothing. \textbf{Logistic regression} sees only the current record: one-hot event and
+context codes and the 16 channels (training-median imputation, standardised), fitted on 300,000 pairs with $C=1$.
+
+\subsection{Classical model: gradient-boosted trees on history features}
+Trees cannot read a sequence, so we summarise each prefix into 122 features at its last observed event
+(Table~\ref{tab:features}) and train LightGBM \cite{ke2017lightgbm}. From every training history we draw 20 random cuts
+with at least 90 observed events (93,600 examples from the 4,680 systems used for fitting).
+
+\begin{table}[!ht]
+\centering\small
+\begin{tabular}{@{}llrp{0.43\linewidth}@{}}
+\toprule
+Group & Content & No. & Why we expected it to help \\
+\midrule
+last events & last 5 event types, recent severity & 8 & short motifs and repeats \\
+counts & each type in the last 10 and 50 events & 28 & whether the system is in a faulty phase \\
+recency & steps since each type last occurred & 14 & a warning 1 step ago differs from one 30 steps ago \\
+timing & last gap, mean gap, rate, time since each type & 17 & bursts and quiet periods \\
+sensors & value, 10-event mean and trend of 12 channels & 36 & physical state and drift \\
+telemetry & the same for 4 telemetry channels & 12 & control group, expected to be noise \\
+missing & missing readings now and recently & 2 & unreliable measurement periods \\
+context & family, firmware, shift, operator, position & 5 & different operating regimes \\
+\bottomrule
+\end{tabular}
+\caption{LightGBM feature groups. Each group is removed in turn in Section~\ref{sec:ablation}.}
+\label{tab:features}
+\end{table}
+
+\subsection{Deep models: a shared record encoder, two sequence models}
+Both deep models read the raw ordered records. At each position the event type is embedded in 32 dimensions, severity
+and four context codes in 4 dimensions each; these are concatenated with the standardised $\log(1+\text{gap})$, the 12
+main channels (standardised, clipped to $\pm5$, missing set to 0) and 12 missing flags, then projected to width $d$.
+Recency features and telemetry are optional inputs used only in ablations. The models predict the next event at
+\emph{every} position, which yields 860,337 training targets from the 4,680 fitting systems, about nine times the
+number of LightGBM training examples.
+
+\begin{figure}[!ht]
+\centering
+\begin{tikzpicture}[font=\small,>={Latex[length=1.6mm]},
+  box/.style={draw=black!60,rounded corners=1.5pt,align=center,minimum height=8mm,inner sep=3pt}]
+\node[box] (rec) {event record $x_t$\\type, severity, context,\\gap, sensors, flags};
+\node[box,right=6mm of rec] (enc) {encoder\\embed, concat,\\linear to $d$};
+\node[box,right=9mm of enc,yshift=7mm,minimum width=38mm] (gru) {GRU, 2 layers, $d{=}64$\\$h_t = f(h_{t-1}, e_t)$};
+\node[box,right=9mm of enc,yshift=-7mm,minimum width=38mm] (tr) {causal Transformer, 3 blocks\\$d{=}256$, 8 heads, RoPE};
+\node[box,right=9mm of enc,xshift=47mm] (head) {LayerNorm,\\linear, softmax\\$p(y_{t+1})$};
+\draw[->] (rec) -- (enc);
+\draw[->] (enc.east) -- ++(3mm,0) |- (gru.west);
+\draw[->] (enc.east) -- ++(3mm,0) |- (tr.west);
+\draw[->] (gru.east) -| (head.north);
+\draw[->] (tr.east) -| (head.south);
+\end{tikzpicture}
+\caption{The two deep models share the input encoder and output head design. Sizes are those of the tuned
+configurations; each model is trained separately.}
+\end{figure}
+
+The \textbf{GRU} \cite{cho2014gru} keeps a hidden state that is updated gate by gate at each event, so it is causal by
+construction and cheap, but earlier detail must survive repeated updates. The \textbf{Transformer}
+\cite{vaswani2017attention} lets each position attend directly to earlier positions under a causal mask (optionally
+limited to the last $w$ events). We implemented it with pre-LayerNorm blocks \cite{xiong2020prenorm}, a GELU feed-forward
+layer of width $4d$, and rotary position embeddings (RoPE) \cite{su2024rope}, which rotate queries and keys by an angle
+proportional to position so that attention depends on relative distance. Learned, sinusoidal and no position encoding
+are switchable for the ablation. Table~\ref{tab:compare} summarises how the approaches differ.
+
+\begin{table}[!ht]
+\centering\small
+\begin{tabular}{@{}lp{0.26\linewidth}p{0.26\linewidth}p{0.23\linewidth}@{}}
+\toprule
+Model & How it uses history & Strength & Limitation \\
+\midrule
+Transition / logistic & current event or record only & simple, hard to overfit & no memory \\
+LightGBM & fixed summaries of the prefix & fast; features are interpretable & order beyond the summaries is lost \\
+GRU & learned recurrent state & small (56.5k parameters) & compresses history into one vector \\
+Transformer & attention over earlier events & direct access to specific events & 2.39M parameters; sensitive to design \\
+\bottomrule
+\end{tabular}
+\caption{Comparison of the modelling approaches.}
+\label{tab:compare}
+\end{table}
+
+% ---------------------------------------------------------------- 5
+\section{Optimisation}
+\subsection{LightGBM}
+We used multiclass boosting with feature and bagging fractions 0.8, L2 penalty 1.0 and early stopping after 50 rounds.
+Shallower, more regularised trees with a smaller step helped: learning rate 0.05, 31 leaves, minimum 50 samples per
+leaf gave 1.5090; rate 0.03, 15 leaves, minimum 200 gave \textbf{1.4968}. Further variants (7 leaves; 31 leaves with
+minimum 400; rate 0.01), run without telemetry, stayed within 1.4996--1.5039. Three seeds of the chosen setting gave
+1.4941--1.5014, and their probability average 1.4893.
+
+\subsection{GRU and Transformer}
+\textbf{Fixed recipe:} AdamW \cite{loshchilov2019adamw}, linear warm-up over 5\% of steps, cosine decay to 10\% of the
+peak rate, gradient-norm clipping at 1, bfloat16 autocast, cross-entropy over all positions, at most 60 epochs, early
+stopping with patience 8 and restoration of the best weights.
+
+\textbf{Stage 1} was a random search \cite{bergstra2012random} of 60 trials per model (Table~\ref{tab:search}), repeated
+with recency features added. \textbf{Stage 2} re-ran the three best configurations of each model (by the held-out score)
+with three seeds.
+
+\begin{table}[!ht]
+\centering\small
+\begin{tabular}{@{}llccc@{}}
+\toprule
+Hyper-parameter & Search range & Default & Chosen GRU & Chosen Transformer \\
+\midrule
+width $d$ & 64, 128, 192, 256 & 128 & 64 & 256 \\
+layers & GRU 1--3; Transformer 2, 3, 4, 6 & 2 & 2 & 3 \\
+dropout & uniform 0--0.4 & 0.1 & 0.003 & 0.301 \\
+learning rate & log-uniform $3{\cdot}10^{-4}$--$3{\cdot}10^{-3}$ & 0.001 & 0.0018 & 0.0025 \\
+weight decay & log-uniform $10^{-3}$--$10^{-1}$ & 0.01 & 0.09 & 0.009 \\
+label smoothing & 0, 0.05 & 0 & 0 & 0 \\
+batch size & 16, 32, 64 & 32 & 32 & 16 \\
+heads / position & 2, 4, 8 / RoPE, learned, sin, none & 4 / RoPE & -- & 8 / RoPE \\
+attention window & all, 16, 32, 64 & all & -- & 32 \\
+\bottomrule
+\end{tabular}
+\caption{Search space, defaults and best configurations of the random search (all trials: \texttt{results/tuning/}).}
+\label{tab:search}
+\end{table}
+
+\paragraph{What the search showed.} The GRU is insensitive to its settings: held-out scores of the 60 base trials range
+from 1.441 to 1.503 with median 1.450, and the smallest width is as good as the largest. The Transformer is much more
+sensitive (worst trial 1.61). Over both Transformer searches, the median held-out score is 1.440 with RoPE against 1.470
+(sinusoidal), 1.498 (none) and 1.500 (learned). Label smoothing hurt the GRU (median over both GRU searches 1.458 against 1.447), as expected
+for a metric that rewards well-calibrated probabilities. Adding recency features changed the best score by less than
+0.002.
+
+\paragraph{Effect of tuning and overfitting control.} On validation, single runs improved from 1.420 (GRU) and 1.421
+(Transformer) at default settings to 1.405 for the best configuration of each; all six stage-2 configurations lie within
+1.405--1.408. One run of each best configuration with up to 300 epochs and patience
+40 did not improve the held-out selection score (GRU 1.4411 against 1.4407, Transformer 1.4295 against 1.4272), so we
+kept 60 epochs. Its validation scores were 1.394 (GRU) and 1.404 (Transformer); the lower GRU value comes from a single
+seed on a set we do not select on, and we did not follow it up (\texttt{results/preds/long\_*\_val.npy}). Overfitting is controlled by dropout,
+weight decay, early stopping on held-out systems, regularised trees and bagging, and by not choosing deep
+configurations on the validation set.
+
+\paragraph{Ensembling and tracking.} The final model averages the probabilities of the nine stage-2 runs of each deep
+family, 18 runs in total, with equal weights \cite{lakshminarayanan2017ensembles}. Adding LightGBM to this average did
+not help: a blend weight cross-fitted over five folds of the validation set was 0 in every fold. Scored runs are
+recorded in \texttt{results/results.csv}.
+
+% ---------------------------------------------------------------- 6
+\section{Results}\label{sec:results}
+\begin{table}[!ht]
+\centering\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Model & Validation Log Loss & Validation top-1 & Test Log Loss \\
+\midrule
+Uniform & 2.6391 & -- & ${\sim}2.64^{\dagger}$ \\
+Transition table & 1.7566 & -- & ${\sim}1.81^{\dagger}$ \\
+Logistic regression (current record) & 1.7086 & -- & ${\sim}1.75^{\dagger}$ \\
+LightGBM, 3 seeds averaged & 1.4893 & 52.5\% & 1.4918 \\
+GRU, 9 runs averaged & 1.3946 & 54.5\% & 1.4496 \\
+Transformer, 9 runs averaged & 1.3914 & 53.5\% & 1.4341 \\
+\textbf{GRU + Transformer, 18 runs averaged} & \textbf{1.3883} & \textbf{54.9\%} & \textbf{1.4356} \\
+\bottomrule
+\end{tabular}
+\caption{Final results. $^{\dagger}$Approximate test values of the course's own baselines, quoted from the project
+description; they are not our runs and may be implemented differently.
+The deep test scores come from \texttt{src/test\_ensemble.py --score} and the LightGBM score from
+\texttt{src/lgbm\_test.py --score}.}
+\label{tab:results}
+\end{table}
+
+\paragraph{Model comparison.} Paired bootstrap intervals over the 1,300 validation systems (10,000 resamples) show that
+the ensemble beats LightGBM by 0.101 (95\% interval 0.080--0.122). The GRU and Transformer are not distinguishable
+(difference 0.003, interval $-0.008$ to 0.014), and neither is the ensemble from the Transformer alone (0.003,
+$-0.002$ to 0.009). Averaging the nine runs of one family gives most of the ensemble gain (about 0.01); mixing the two
+families adds little. On test, the Transformer is nominally ahead of the ensemble by 0.0015.
+
+\paragraph{Test scores are higher than validation scores, but not for every model.} The deep models score
+$+0.055$ (GRU), $+0.043$ (Transformer) and $+0.047$ (ensemble) worse on test than on validation, whereas LightGBM moves
+by only $+0.0025$ (1.4893 to 1.4918). Its advantage over LightGBM therefore shrinks from 0.101 to 0.056 for the ensemble
+(Transformer 0.058, GRU 0.042). A test set that is simply harder would raise every model, so it cannot be the whole
+story: part of the gap is specific to the deep models. The course's approximate baseline scores point the other way
+(about $+0.05$ for the transition table and $+0.04$ for logistic regression above our validation values), but those are
+not our runs and may be implemented differently, so we give them little weight. We did not test any explanation.
+Candidates are (i) a small generalisation gap of the deep models, (ii) a mismatch between our inferred cut and the
+organisers' cut that hurts the deep models more, because their selection used positions up to the inferred cut while
+LightGBM was fitted and stopped on varied cuts, and (iii) sampling noise: the interval around the validation mean alone is
+$\pm0.07$, and we did not compute a paired test interval because that would mean reading the test labels again. LightGBM's
+few settings were judged on validation, so its $+0.0025$ is if anything slightly flattering. Validation loss shows no
+monotone trend with prefix length (quartiles 1.39, 1.48, 1.31, 1.37). We did not change any model after seeing test scores.
+
+% ---------------------------------------------------------------- 7
+\section{Controlled experiments}\label{sec:ablation}
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=\linewidth]{ablation.pdf}
+\caption{Change in validation Log Loss when one factor changes (positive is worse). (a) LightGBM, single seed; the
+dotted line is the spread of the full model over three seeds (0.007), and only the blue groups clearly exceed it.
+(b, c) Tuned deep models, mean of three seeds with one standard deviation; hyper-parameters were not re-tuned per arm.
+The Transformer reference uses RoPE and a 32-event window.}
+\label{fig:ablation}
+\end{figure}
+
+\paragraph{What helps.} For LightGBM, recency is the most valuable group ($+0.027$ when removed), then timing
+($+0.015$) and sensors ($+0.013$). For the deep models, removing the time gap costs 0.019 (GRU) and 0.017
+(Transformer), and removing sensors and missing flags 0.013 and 0.014. With the event type alone the loss rises by 0.027
+and 0.030 to about 1.43, still better than LightGBM with all features: the order of events carries most of the signal.
+
+\paragraph{Architecture.} Replacing RoPE costs 0.032 (sinusoidal), 0.041 (learned) and 0.054 (no position encoding):
+relative position is the most important design choice in the Transformer. Limiting attention to 8 events per layer costs
+0.042, while windows of 16, 32, 64 and the full history are equivalent. Because stacked layers can pass information
+beyond one layer's window, this shows that short local attention suffices, not that nothing older ever matters.
+
+\paragraph{What did not help.} Severity, context, telemetry and recency features change the deep models by 0.006 or
+less, within seed noise. Recency matters for trees but not for sequence models, which can derive it from the order
+themselves. For LightGBM, counts, last events, missing counts, context and telemetry each move the score by less than
+0.01, possibly because they overlap with one another. Label smoothing and blending LightGBM into the deep ensemble did not
+help either, and much longer training did not improve the selection score.
+
+% ---------------------------------------------------------------- 8
+\section{Error analysis of the final model}
+\begin{table}[!ht]
+\centering\small
+\begin{tabular}{@{}lrcccc@{}}
+\toprule
+ & & \multicolumn{2}{c}{Ensemble} & \multicolumn{2}{c}{LightGBM} \\
+\cmidrule(lr){3-4}\cmidrule(l){5-6}
+True next event & Systems & Log Loss & Top-1 & Log Loss & Top-1 \\
+\midrule
+Repeats the last event & 526 & 0.588 & 83.7\% & 0.623 & 86.3\% \\
+Differs from the last event & 774 & 1.932 & 35.4\% & 2.078 & 29.5\% \\
+\bottomrule
+\end{tabular}
+\caption{Repeats against changes on validation.}
+\label{tab:change}
+\end{table}
+
+\paragraph{Changes are the hard case.} Cuts where the event changes are 60\% of systems and 83\% of the ensemble's total
+loss. They also explain most of the advantage over LightGBM: the ensemble is better by 0.146 on changes and only 0.035
+on repeats, so about 86\% of the total gain comes from anticipating changes.
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=\linewidth]{errors.pdf}
+\caption{Ensemble on validation. (a) Rarer classes generally cost more. (b) Top-1 accuracy follows the stated
+probability closely (expected calibration error 0.030 \cite{guo2017calibration}; bins with fewer than 10 systems
+omitted).}
+\label{fig:errors}
+\end{figure}
+
+\paragraph{Classes.} \ev{recovery} is ranked first in 93.9\% of its 409 cases. \ev{control\_alert} (10 cases) and
+\ev{load\_decrease} (32 cases) are never ranked first. \ev{maintenance\_check} is frequent but still hard: of 168 cases
+53 are predicted correctly, 32 are called \ev{temp\_warning}, 27 \ev{vibration\_warning}, 25 \ev{cooling\_fault} and 24
+\ev{recovery}. The small counts of rare classes make their estimates uncertain.
+
+\paragraph{Failure cases.} The largest loss (7.36, system TR03697) comes from giving the true \ev{sensor\_reset} only
+0.064\%, although the leading guess had just 35.6\%. In TR02291 the last event was \ev{recovery}; the model gave another
+\ev{recovery} 89.1\% and the true \ev{pressure\_warning} 0.13\% (loss 6.65). On average the model is well calibrated
+(mean top-1 probability 54.7\%, accuracy 54.9\%), so these are individual rare transitions that the history, as our
+models read it, did not announce.
+
+% ---------------------------------------------------------------- 9
+\section{Generative event-sequence analysis}\label{sec:gen}
+\subsection{Procedure}
+The predictive models need sensor readings and gaps that do not exist for generated events. As the project description
+allows, we trained a separate event-only GRU from scratch (one layer, width 64, 16 epochs, AdamW at 0.003, one random
+33-event window per training system and epoch, 5,200 systems). Starting from the last 32 observed events of each
+validation prefix, we sample the next event from the full softmax (temperature 1, no greedy decoding or truncation),
+append it, drop the oldest event and repeat for 30 steps. Five continuations for each of 1,300 prefixes give 6,500
+sequences and 195,000 events, compared with the 39,000 real events that follow the same prefixes. The real future is
+used only for evaluation. The generator produces no time gaps, so it makes no claim about timing.
+
+\subsection{Examples and diagnostics}
+\begin{table}[!ht]
+\centering\footnotesize
+\begin{tabular}{@{}lp{0.82\linewidth}@{}}
+\toprule
+\multicolumn{2}{@{}l}{\textbf{TR00016}, last observed event: temperature warning}\\
+real & maintenance, temp warning, temp warning, replaced, replaced, recovery \\
+sample 1 & load decrease, recovery, temp warning, recovery, temp warning, temp warning \\
+sample 2 & temp warning, recovery, recovery, replaced, recovery, recovery \\
+\midrule
+\multicolumn{2}{@{}l}{\textbf{TR03264}, last four observed events: recovery}\\
+real & recovery, recovery, routine check, recovery, vibration warning, vibration warning \\
+sample 1 & recovery, recovery, recovery, recovery, maintenance, load decrease \\
+sample 2 & recovery, recovery, recovery, load decrease, recovery, pressure warning \\
+\bottomrule
+\end{tabular}
+\caption{First six of 30 steps. The two systems are at fixed positions in the ID-sorted validation list, chosen without
+looking at the samples.}
+\end{table}
+
+\begin{table}[!ht]
+\centering\small
+\begin{tabular}{@{}llccc@{}}
+\toprule
+Aspect & Diagnostic & Real & Generated & Shuffled real \\
+\midrule
+Marginal & event-frequency JS divergence (bits) & 0 & 0.0057 & 0 \\
+Local order & adjacent-pair JS divergence (bits) & 0 & 0.0100 & 0.0639 \\
+Local order & adjacent events identical & 39.8\% & 40.2\% & 24.3\% \\
+Longer range & lag-10 pair JS divergence (bits) & 0 & 0.0128 & 0.0135 \\
+Longer range & events 10 steps apart identical & 22.4\% & 23.7\% & 24.0\% \\
+Diversity & duplicated 30-event continuations & 0\% & 0\% & 0\% \\
+Memorisation & 12-event windows found in training & 18.9\% & 20.5\% & 3.1\% \\
+\bottomrule
+\end{tabular}
+\caption{Jensen--Shannon (JS) divergence \cite{lin1991js} from the real continuations. The control shuffles the events
+inside each real continuation, which keeps its event counts and destroys its order.}
+\label{tab:gen}
+\end{table}
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=\linewidth]{generation.pdf}
+\caption{Event frequencies in real and generated continuations.}
+\label{fig:gen}
+\end{figure}
+
+\subsection{What the generator captures and where it fails}
+\textbf{Marginals} are close overall but hide a bias: \ev{recovery} is 35.6\% of generated events against 30.1\% of real
+ones, and \ev{cooling\_fault} falls from 9.4\% to 6.7\%. Over-producing the easiest, most persistent state is the main
+failure. \textbf{Local order} is learned well: the adjacent-pair divergence is six times smaller than that of the
+shuffled control, and the repeat rate matches. \textbf{Longer-range structure} is not demonstrated: at lag 10 the
+generator (0.0128) is barely closer to the data than the shuffled control (0.0135). The control is itself close at this
+lag, so the diagnostic has little power, and we make no claim either way. \textbf{Diversity} is high (all five samples
+differ for every prefix, no duplicated continuations). The share of 12-event windows that also occur in training is
+slightly higher than for real held-out data (20.5\% against 18.9\%). Some overlap is expected from common motifs such
+as recovery runs; near-copies were not measured.
+
+% ---------------------------------------------------------------- 10
+\section{Limitations and conclusions}
+Our evidence rests on one validation split with one cut per system and one test set, all from one simulator. The deep models were not refitted on all 6,500 systems. The ablations change one factor
+without re-tuning. The generator is a smaller event-only model, not the predictive model, and ignores time. The deep
+models lose 0.04--0.055 from validation to test and LightGBM only 0.0025, and we have not tested why.
+
+Within these limits, learned sequence models clearly beat engineered features (by 0.10 on validation and about 0.06 on test). The event
+sequence itself provides most of the signal, gaps and sensors add a little, and relative position encoding matters more
+than model size. What remains hard is foreseeing a change of event, above all into rare classes, and keeping a sampled
+sequence from drifting towards the most persistent state.
+
+\paragraph{Reproducibility.} The repository contains the code, split files, tuning logs, experiment log, saved
+probabilities and a README. \texttt{src/split.py}, \texttt{baselines.py}, \texttt{lgbm.py}, \texttt{deep\_data.py},
+\texttt{tune.py}, \texttt{stage2.py} (also with \texttt{--final}), \texttt{ablate.py}, \texttt{blend.py}, \texttt{test\_ensemble.py --score}, \texttt{lgbm\_test.py} (also with \texttt{--score}),
+\texttt{error\_analysis.py} and \texttt{generation.py} reproduce the results; \texttt{report/make\_figures.py}
+rebuilds the figures and derived numbers. Runs on a GPU are not bit-for-bit deterministic.
+
+\paragraph{Contributions.} Ziyue Zhang: data exploration, validation split, features, baselines and LightGBM. Rui Gao:
+GRU, Transformer, tuning, deep ablations, ensemble and test evaluation. Kutbol Almanov: error analysis, generation
+study, README and the first report and slide drafts.
+
+\paragraph{Use of AI tools.} Members used AI assistants (Claude, Claude Code, OpenAI Codex) to write and run code and
+to draft text, including this report; the entries are listed in \texttt{notes/ai\_use\_log.md}. The team is responsible
+for the content. All model parameters were trained from scratch on the project data; no pretrained models or external
+data were used.
+
+% ---------------------------------------------------------------- references
+\begin{thebibliography}{99}\small
+\bibitem{cho2014gru} K.~Cho, B.~van Merri\"enboer, C.~Gulcehre, D.~Bahdanau, F.~Bougares, H.~Schwenk and Y.~Bengio.
+Learning phrase representations using RNN encoder--decoder for statistical machine translation. \emph{EMNLP}, 2014.
+\bibitem{vaswani2017attention} A.~Vaswani, N.~Shazeer, N.~Parmar, J.~Uszkoreit, L.~Jones, A.~N. Gomez, {\L}.~Kaiser and
+I.~Polosukhin. Attention is all you need. \emph{NeurIPS}, 2017.
+\bibitem{su2024rope} J.~Su, M.~Ahmed, Y.~Lu, S.~Pan, W.~Bo and Y.~Liu. RoFormer: Enhanced transformer with rotary
+position embedding. \emph{Neurocomputing}, 568, 2024.
+\bibitem{xiong2020prenorm} R.~Xiong, Y.~Yang, D.~He, K.~Zheng, S.~Zheng, C.~Xing, H.~Zhang, Y.~Lan, L.~Wang and
+T.-Y.~Liu. On layer normalization in the transformer architecture. \emph{ICML}, 2020.
+\bibitem{ke2017lightgbm} G.~Ke, Q.~Meng, T.~Finley, T.~Wang, W.~Chen, W.~Ma, Q.~Ye and T.-Y.~Liu. LightGBM: A highly
+efficient gradient boosting decision tree. \emph{NeurIPS}, 2017.
+\bibitem{loshchilov2019adamw} I.~Loshchilov and F.~Hutter. Decoupled weight decay regularization. \emph{ICLR}, 2019.
+\bibitem{bergstra2012random} J.~Bergstra and Y.~Bengio. Random search for hyper-parameter optimization.
+\emph{Journal of Machine Learning Research}, 13:281--305, 2012.
+\bibitem{lakshminarayanan2017ensembles} B.~Lakshminarayanan, A.~Pritzel and C.~Blundell. Simple and scalable predictive
+uncertainty estimation using deep ensembles. \emph{NeurIPS}, 2017.
+\bibitem{guo2017calibration} C.~Guo, G.~Pleiss, Y.~Sun and K.~Q. Weinberger. On calibration of modern neural networks.
+\emph{ICML}, 2017.
+\bibitem{lin1991js} J.~Lin. Divergence measures based on the Shannon entropy. \emph{IEEE Transactions on Information
+Theory}, 37(1):145--151, 1991.
+\end{thebibliography}
+
+\end{document}

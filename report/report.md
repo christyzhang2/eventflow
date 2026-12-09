@@ -15,7 +15,7 @@ Given a prefix ending at event t, the task is to assign probabilities to the 14 
 ## What makes history useful?
 The release contains 6,500 complete histories, each 120–250 events long. In the team's exploration, RECOVERY accounts for roughly 27% of events, CONTROL_ALERT about 1%. After RECOVERY, about 73% of next events are another RECOVERY. The estimated conditional entropy drops from 2.64 bits given one previous event to 2.49 given two. A model can exploit persistence, but persistence alone will miss transitions out of frequent states.
 
-The subsystem is determined by the event type. The two vibration probes are correlated (about 0.8), and roughly 1.5% of sensor entries are missing. We therefore tested whether measuring time, recording missingness and summarizing recent sensors added information beyond event identity.
+The subsystem is determined by the event type. The two vibration probes are correlated (about 0.8), and about 1–1.6% of entries are missing per sensor. We therefore tested whether measuring time, recording missingness and summarizing recent sensors added information beyond event identity.
 
 ## A split that resembles the prediction task
 | Partition | Systems | Role |
@@ -24,7 +24,9 @@ The subsystem is determined by the event type. The two vibration probes are corr
 | Shared validation | 1,300 | One held-out cut and one real 30-event suffix per system |
 | Common test | 900 | Final next-event evaluation, one prefix per system |
 
-The split samples whole system IDs with seed 42. The test lengths span 90–220 observed events. Removing the last 30 events from each validation history approximates this range and gives a median prefix length of 159 versus 155 on test. Matching lengths supports the cut as a proxy. It does not establish how the organizers actually cut the test data.
+The split samples whole system IDs with seed 42. The cut evidence is that test lengths = train lengths −30 with the same spread: training histories span 120–250 events (median 185), while test prefixes span 90–220 (median 155). This is a distribution-level comparison, not a pairing of train and test systems. Removing the last 30 events from each validation history approximates this range and gives a median prefix length of 159 versus 155 on test. Matching lengths supports the cut as a proxy. It does not establish how the organizers actually cut the test data.
+
+Test labels were never used for training or model selection. We looked at their overall class mix as part of a sanity check of the validation cut, and scored each model’s test predictions once at the end. The class-mix sanity check may have involved multiple comparisons; it was not a literal single inspection of the labels.
 
 At a cut k, rows 0 through k−1 are visible and row k supplies the label. The final training event has no next-event target. Deep-model scaling uses the 5,200-system pool. The shared validation and test systems contribute no scaling statistics. The 520 internal stopping systems do contribute to these input statistics.
 
@@ -35,7 +37,7 @@ Source: notebooks/01_eda.ipynb, src/split.py, src/deep_data.py and the committed
 ## A classical model with explicit memory
 A smoothed transition table estimates the next-event distribution from the last event. Current-row logistic regression adds measurements and context, using training-median sensor imputation and standardized inputs. It fits up to 300,000 event pairs. Both baselines ignore most of the history.
 
-LightGBM receives the last five event types, class counts over 10 and 50 events, steps and elapsed time since each type, recent event rates, and sensor levels, rolling means and deviations. Recency distinguishes a warning that happened one step ago from the same warning 30 steps back, even when the latest record is identical. Features are evaluated at the last observed row of each prefix. Twenty distinct cuts per fit system give 93,600 examples across 4,680 systems.
+LightGBM receives the last five event types, class counts over 10 and 50 events, steps and elapsed time since each type, recent event rates, and sensor levels, rolling means and deviations. Recency distinguishes a warning that happened one step ago from the same warning 30 steps back, even when the latest record is identical. Features are evaluated at the last observed row of each prefix. Twenty distinct random cuts per fit system give 93,600 examples across 4,680 systems. LightGBM samples prefixes of at least 90 events throughout each history, including positions after length −30, and uses similarly varied cuts for early stopping. Its training cuts therefore differ from the fixed length −30 shared-validation cut and the restricted positions used for deep-model selection.
 
 ## Two architectures learn from the ordered records
 | Design | How the model uses history | Main limitation |
@@ -52,7 +54,7 @@ Source: src/features.py, src/baselines.py, src/lgbm.py and src/deep.py.
 
 ---
 # Optimization and controlled comparisons
-Deep tuning used a fixed 520-system holdout inside the training pool. The other 4,680 systems supplied gradient updates. Selection used next-event loss at test-like positions after at least 90 observed events. Random search ranked configurations on this internal score. The top three per architecture ran at three seeds. The final 18-member forecast averages their probabilities with equal weights.
+Deep tuning used a fixed 520-system holdout inside the training pool. The other 4,680 systems supplied gradient updates. Selection used next-event loss at positions with at least 90 observed events, up to and including the inferred length −30 cut. It covered multiple positions per internal holdout history, not just the single shared-validation cut. Random search ranked configurations on this internal score. The top three per architecture ran at three seeds. The final 18-member forecast averages their probabilities with equal weights.
 
 | Choice | GRU | Transformer |
 | --- | --- | --- |
@@ -69,13 +71,14 @@ Deep training used AdamW, warmup, cosine decay, a 60-epoch cap and patience 8. A
 | --- | --- |
 | Drop explicit recency from LightGBM | +0.027 |
 | Drop timing / sensors from LightGBM | +0.015 / +0.013 |
+| Drop telemetry from LightGBM | +0.003: no effect |
 | Use event identity alone, GRU / Transformer | +0.027 / +0.030 |
 | Drop gap, GRU / Transformer | +0.019 / +0.017 |
 | Drop sensors, GRU / Transformer | +0.013 / +0.014 |
 | Replace RoPE with sinusoidal / learned / none | +0.032 / +0.041 / +0.054 |
 | Restrict the Transformer to 8 events per layer | +0.042 |
 
-Deep deltas compare three-seed means with tuning settings fixed. Windows of 16, 32, 64 and unlimited were within the observed variation. Stacked layers can transmit information beyond one layer's window. The experiment supports short local attention on this task. It cannot identify a hard memory horizon. Telemetry, severity and context had little measurable incremental value for the tuned deep models.
+LightGBM deltas use the tuned single-seed reference (1.4968). For telemetry, “no effect” means no meaningful observed gain beyond the seed variation, not a proven zero effect. Deep deltas compare three-seed means with tuning settings fixed. Windows of 16, 32, 64 and unlimited were within the observed variation. Stacked layers can transmit information beyond one layer's window. The experiment supports short local attention on this task. It cannot identify a hard memory horizon. Telemetry, severity and context had little measurable incremental value for the tuned deep models.
 
 Source: results/results.csv, results/tuning/ and notes/part_B_handoff.md.
 
@@ -85,12 +88,18 @@ Source: results/results.csv, results/tuning/ and notes/part_B_handoff.md.
 | --- | --- | --- |
 | Uniform / transition table | 2.6391 / 1.7566 | — |
 | Current-row logistic regression | 1.7086 | — |
-| LightGBM, average of three probability matrices | 1.4893 | — |
+| LightGBM, average of three probability matrices | 1.4893 | 1.4918 |
 | GRU, 9 runs averaged | 1.3946 | 1.4496 |
 | Transformer, 9 runs averaged | 1.3914 | 1.4341 |
 | GRU + Transformer, 18 runs averaged | 1.3883 | 1.4356 |
 
-Dashes indicate that the team log supplies no measured test score for the row. The ensemble improves validation loss by 0.1010 over the three-seed LightGBM. Its test loss rises by 0.0473. The test family difference between the Transformer and the combined ensemble is 0.0015. One test set gives little basis for interpreting that gap. Part B scored the test families together after selection. Part C used validation only.
+Dashes mark reference baselines that remain unscored on test. LightGBM’s 3-seed probability average scores 1.4893 on validation and 1.4918 on test, an increase of 0.0025 (about +0.003). The test score is recorded in the team’s pushed results log. The deep forecasts increase by roughly +0.045: Transformer +0.0427 and combined ensemble +0.0473, with a larger GRU increase of +0.0550. The combined ensemble’s advantage over LightGBM narrows from 0.1010 on validation to 0.0562 (about 0.06) on test. The Transformer’s test advantage is 0.0577, while the GRU’s is 0.0422.
+
+Footnote: 1.4968 is the tuned single-seed LightGBM validation reference used for ablations. The headline 1.4893 averages three probability matrices, not three Log Loss values.
+
+**Hypothesis, not an established explanation:** LightGBM’s varied fitting and early-stopping cuts may make it less sensitive to a mismatch between the inferred validation cut and the actual test cut. Deep-model selection was restricted to positions up to the inferred cut, although deep training used all valid next-event targets. A controlled cut-strategy comparison would be needed to test this explanation.
+
+The test difference between the Transformer and the combined ensemble is 0.0015. One test set gives little basis for interpreting that gap. Part B scored the test families together after selection. Part C used validation only.
 
 ## Where the ensemble loses probability
 | Actual transition | Systems | Mean Log Loss | Top-1 accuracy |
@@ -105,7 +114,7 @@ For TR02291 the last event was RECOVERY. The ensemble assigned another RECOVERY 
 
 A 2,000-resample system bootstrap gives a 95% interval of 1.319–1.458 for the fixed ensemble's validation mean. It measures sampling variation across systems and omits training variability.
 
-Source: results/part_c/ensemble_summary.json, class_errors.csv, confusion.csv and largest_errors.csv.
+Source: results/results.csv (including the LightGBM test entry pushed on 4 December 2026), results/part_c/ensemble_summary.json, class_errors.csv, confusion.csv and largest_errors.csv.
 
 ---
 # Generating 30 events from a held-out prefix

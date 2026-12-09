@@ -8,7 +8,7 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.pdfgen import canvas
-from reportlab.platypus import Frame, Paragraph, Spacer, Table, TableStyle
+from reportlab.platypus import Frame, Image, Paragraph, Spacer, Table, TableStyle
 
 HERE = Path(__file__).resolve().parent
 INK = colors.HexColor("#142D3C")
@@ -99,16 +99,57 @@ def blocks(lines, width, body, cover, slides):
                 figure = make_table(rows, width, body * 0.90)
             out.extend([figure, Spacer(1, body)])
             continue
-        if line.startswith("# "):
+        if line.startswith("!["):
+            match = re.fullmatch(r"!\[.*?\]\((.+)\)", line)
+            if not match:
+                raise ValueError(f"Invalid image: {line}")
+            figure = Image(str((HERE / match.group(1)).resolve()))
+            max_height = (180 if figure.imageWidth / figure.imageHeight > 3 else 260) if slides else 250
+            scale = min(width / figure.imageWidth, max_height / figure.imageHeight)
+            figure.drawWidth = figure.imageWidth * scale
+            figure.drawHeight = figure.imageHeight * scale
+            figure.hAlign = "CENTER"
+            out.extend([figure, Spacer(1, body * 0.5)])
+        elif line.startswith("# "):
             size = (48 if slides else 46) if cover else (33 if slides else 25)
             out.append(paragraph(line[2:], size, bold=True, after=18, color=TEAL))
         elif line.startswith("## "):
             out.append(paragraph(line[3:], body * (1.6 if cover else 1.22), bold=True, after=8))
         else:
-            small = line.startswith(("Source:", "Reproducibility and disclosure:"))
+            small = line.startswith(("Source:", "Reproducibility and disclosure:", "Footnote:", "Disclosure:"))
             out.append(paragraph(line, body * (0.83 if small else 1), color=MUTED if small else INK, after=body))
         i += 1
     return out
+
+
+def slide_blocks(source, width, body, cover):
+    """Optional two-column layout keeps a tall figure readable beside its text."""
+    marker = "<!-- layout: figure-left -->"
+    if marker not in source:
+        return blocks(source.splitlines(), width, body, cover, True)
+    lines = [line for line in source.splitlines() if line.strip() and line != marker]
+    title = lines.pop(0)
+    image_line = next(line for line in lines if line.startswith("!["))
+    lines.remove(image_line)
+    match = re.fullmatch(r"!\[.*?\]\((.+)\)", image_line)
+    if not match:
+        raise ValueError(f"Invalid image: {image_line}")
+    figure = Image(str((HERE / match.group(1)).resolve()))
+    left = width * 0.56
+    gap = 24
+    scale = min(left / figure.imageWidth, 310 / figure.imageHeight)
+    figure.drawWidth, figure.drawHeight = figure.imageWidth * scale, figure.imageHeight * scale
+    prose = blocks(lines, width - left - gap, body, False, True)
+    columns = Table([[figure, prose]], colWidths=[left, width - left])
+    columns.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 0),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+        ("LEFTPADDING", (1, 0), (1, 0), gap),
+        ("TOPPADDING", (0, 0), (-1, -1), 0),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+    ]))
+    return [paragraph(title[2:], 30, bold=True, after=18, color=TEAL), columns]
 
 
 def render(name, slides=False):
@@ -120,7 +161,8 @@ def render(name, slides=False):
     for index, source in enumerate(pages):
         margin = 48
         width = w - 2 * margin
-        top = h - (105 if index == 0 else 66)
+        cover = index == 0 and source.startswith("# EventFlow\n")
+        top = h - (105 if cover else 66)
         floor = 47
         pdf.setFillColor(TEAL)
         pdf.rect(margin, h - 32, 44, 4, stroke=0, fill=1)
@@ -130,7 +172,8 @@ def render(name, slides=False):
         pdf.drawRightString(w - margin, 26, f"EVENTFLOW     /     {index + 1} of {len(pages)}")
         body = 18 if slides else 11.1
         while True:
-            flow = blocks(source.splitlines(), width, body, index == 0, slides)
+            flow = (slide_blocks(source, width, body, cover) if slides
+                    else blocks(source.splitlines(), width, body, cover, False))
             height = sum(b.wrap(width, top - floor)[1] + b.getSpaceAfter() for b in flow)
             if height < top - floor:
                 break

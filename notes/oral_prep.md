@@ -85,7 +85,7 @@ Takeaways:
 - Environment: the cluster GPU driver supports CUDA 12.8 only, so the default torch 2.13 (CUDA 13) silently ran on CPU; we use a venv with the cu128 build. Per-user job/GPU/memory caps limit concurrent Slurm jobs.
 
 ### Part B: final test score (2026-11-24)
-Test labels were read exactly once, after all selection was finished (`src/test_ensemble.py --score`). Test Log Loss: GRU 9 runs 1.4496, Transformer 9 runs 1.4341, GRU + Transformer 18 runs 1.4356. Every model scores about 0.045 worse on test than on validation (ensemble 1.3883 on validation), so the test set is harder or cut differently; ranking is the same (deep models are clearly better than the baselines on validation). On test the ensemble does not beat the Transformer alone (0.0015, within noise), so the honest headline is "both deep models about 1.44 on test". Nothing was retuned on test. Models were trained on the 5,200 train-split sequences only (no retrain on all 6,500).
+Every model was scored on the test labels once, after all selection was finished (the overall test class mix was also looked at during EDA as a sanity check of the cut, so say "scored once", not "labels read once") (`src/test_ensemble.py --score`). Test Log Loss: GRU 9 runs 1.4496, Transformer 9 runs 1.4341, GRU + Transformer 18 runs 1.4356. Every model scores about 0.045 worse on test than on validation (ensemble 1.3883 on validation), so the test set is harder or cut differently; ranking is the same (deep models are clearly better than the baselines on validation). On test the ensemble does not beat the Transformer alone (0.0015, within noise), so the honest headline is "both deep models about 1.44 on test". Nothing was retuned on test. Models were trained on the 5,200 train-split sequences only (no retrain on all 6,500).
 
 ## Part C · validation errors and sampled continuations
 
@@ -104,3 +104,56 @@ Test labels were read exactly once, after all selection was finished (`src/test_
 **Walk through slide 6.** For TR03264 the context ends in four recoveries. The real history leaves recovery at step three. Both samples continue it and later diverge. Use slides 7–8 to quantify how typical that behaviour is. The generator oversamples recovery by 5.5 percentage points overall.
 
 **Limit on context conclusions.** An attention window is per layer. Similar validation scores from 16 to unlimited do not establish that the process has no long-range structure. Longer-range generation is a separate empirical question.
+
+## Part B: training decisions and every hyper-parameter (for the oral exam)
+
+Sources: `src/deep.py`, `src/tune.py`, `src/stage2.py`, `src/deep_data.py`, `results/tuning/*.csv`.
+
+### Inputs and targets
+| Choice | Setting | Why |
+|---|---|---|
+| Target | next event at every position, 14-way cross-entropy | 860,337 targets from the 4,680 fitting systems (956,426 over the whole 5,200 pool); LightGBM has 93,600 |
+| Event type | 32-dim embedding | main signal |
+| Severity, 4 context codes | 4-dim embeddings each | small categorical codes |
+| Time gap | log(1 + gap since the PREVIOUS event), standardised | never the gap to the next event |
+| Sensors | 12 channels, standardised on training systems, clipped at +/-5, missing = 0 plus 12 flags | zero is the training mean; the flag keeps "missing" visible |
+| Telemetry, recency | off by default | tested as ablations |
+
+GRU: encoder -> nn.GRU (dropout between layers) -> LayerNorm, Dropout, Linear(14). Transformer: pre-LayerNorm blocks, fused qkv, GELU MLP 4x, dropout in attention and on residuals, causal mask with optional window (position i sees the last `window` events), RoPE on q and k; learned / sinusoidal / none are switchable. The GRU needs no position encoding.
+
+### Fixed recipe (never tuned)
+AdamW; 5% linear warm-up then cosine decay to 0.1x the peak rate; gradient clipping at norm 1.0; bfloat16 autocast; at most 60 epochs; early stopping patience 8 (threshold 1e-4), best weights restored; all positions weighted equally (`early_w=1`). Selection score: held-out NLL at test-like positions (90+ events observed, not later than 30 before the end) on a fixed 10% (520) of the training systems. Validation labels never choose a deep configuration.
+
+### Random search: 60 trials per model and input set, one seed per trial
+| Hyper-parameter | Range | Default | GRU (trial 39) | Transformer (trial 43) |
+|---|---|---|---|---|
+| d_model | 64, 128, 192, 256 | 128 | 64 | 256 |
+| layers | GRU 1-3; Tr 2,3,4,6 | 2 | 2 | 3 |
+| dropout | U(0, 0.4) | 0.1 | 0.003 | 0.301 |
+| lr | log-U 3e-4..3e-3 | 1e-3 | 0.0018 | 0.0025 |
+| weight decay | log-U 1e-3..1e-1 | 0.01 | 0.09 | 0.009 |
+| label smoothing | 0, 0.05 (0 twice as likely) | 0 | 0 | 0 |
+| batch | 16, 32, 64 | 32 | 32 | 16 |
+| heads | 2, 4, 8 | 4 | - | 8 |
+| position | RoPE, learned, sin, none | RoPE | - | RoPE |
+| window | all, 16, 32, 64 | all | - | 32 |
+| parameters | | | 56.5k | 2.39M |
+
+### What the search showed (medians below pool the base and recency searches unless stated)
+- GRU is insensitive: base-search held-out scores 1.441-1.503 (median 1.450); rank correlation of dropout, lr, wd with score about 0; widths 64-256 medians 1.448-1.452.
+- Label smoothing hurts (GRU median 1.458 vs 1.447): the metric rewards calibrated probabilities.
+- Transformer position encoding decides it: median RoPE 1.440, sin 1.470, none 1.498, learned 1.500. Worst base trial 1.61. Top three all use RoPE and batch 16.
+- Recency inputs: best held-out 1.4389 vs 1.4407 (GRU), 1.4257 vs 1.4272 (Tr): noise.
+
+### Stage 2, final model
+Top 3 configurations per model (base search) x seeds 0,1,2; all six configurations score 1.405-1.408 per run on validation. Final = unweighted mean of the 18 runs. Defaults -> tuned: about 1.420 -> 1.405. 300 epochs with patience 40 (one run each): held-out selection score did not improve (GRU 1.4411 vs 1.4407, Tr 1.4295 vs 1.4272), so 60 epochs stayed. Validation of those runs: GRU 1.3944, Tr 1.4038. If asked why not use the longer GRU: one seed, and validation is not used to select (`results/preds/long_*_val.npy`).
+
+### Caveats an examiner may probe
+1. One seed per search trial, so ranking among the top trials is partly noise.
+2. The same 520 systems do early stopping and configuration choice, so the held-out best is slightly optimistic.
+3. Ablations keep the tuned hyper-parameters; they are not re-tuned per arm.
+4. Never retrained on all 6,500 (`--final_all` exists, unused).
+5. LightGBM's few settings were judged by validation score, the only score logged for them (A to confirm); any optimism favours LightGBM.
+
+### Test gap: what we can say
+Test minus validation: GRU +0.055, Transformer +0.043, ensemble +0.047. The project PDF's approximate TEST scores for the transition table (~1.81) and logistic regression (~1.75) sit about 0.05 and 0.04 above our validation values (1.7566, 1.7086). Models that small can hardly overfit, so much of the gap is probably the test set itself (composition or cut) plus noise. This is an inference from approximate reference numbers, not a test; a small generalisation gap of the deep models is not excluded.
